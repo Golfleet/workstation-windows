@@ -338,20 +338,31 @@ $apps = @("Google.Chrome", "Flameshot.Flameshot", "Adobe.Acrobat.Reader.64-bit",
 foreach ($app in $apps) {
     Invoke-Step "Instalar $app" {
         if ($app -eq "Discord.Discord") {
-            # Evita o pop-up UAC do 'Discord System Helper' durante a instalacao automatizada
-            $uacPath     = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
-            $uacOriginal = (Get-ItemProperty -Path $uacPath -Name "ConsentPromptBehaviorAdmin" -ErrorAction SilentlyContinue).ConsentPromptBehaviorAdmin
+            # Mantem o UAC silencioso durante o winget E durante o pos-instalacao (Discord System Helper)
+            $uacPath      = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+            $uacProps     = Get-ItemProperty -Path $uacPath -ErrorAction SilentlyContinue
+            $uacOriginal  = $uacProps.ConsentPromptBehaviorAdmin
+            $deskOriginal = $uacProps.PromptOnSecureDesktop
             try {
                 Set-ItemProperty -Path $uacPath -Name "ConsentPromptBehaviorAdmin" -Value 0 -ErrorAction SilentlyContinue
+                Set-ItemProperty -Path $uacPath -Name "PromptOnSecureDesktop" -Value 0 -ErrorAction SilentlyContinue
+
                 winget install -e --id $app --accept-package-agreements --accept-source-agreements --silent --disable-interactivity --source winget
                 $code = $LASTEXITCODE
+
+                if ($code -eq 0) {
+                    # Aguarda o Discord System Helper concluir silenciosamente antes de restaurar o UAC
+                    Start-Sleep -Seconds 15
+                    Stop-Process -Name "Discord" -Force -ErrorAction SilentlyContinue
+                }
             } finally {
                 if ($null -ne $uacOriginal) {
                     Set-ItemProperty -Path $uacPath -Name "ConsentPromptBehaviorAdmin" -Value $uacOriginal -ErrorAction SilentlyContinue
                 }
+                if ($null -ne $deskOriginal) {
+                    Set-ItemProperty -Path $uacPath -Name "PromptOnSecureDesktop" -Value $deskOriginal -ErrorAction SilentlyContinue
+                }
             }
-            Start-Sleep -Seconds 3
-            Stop-Process -Name "Discord" -Force -ErrorAction SilentlyContinue
         } else {
             winget install -e --id $app --accept-package-agreements --accept-source-agreements --silent --disable-interactivity --source winget
             $code = $LASTEXITCODE
