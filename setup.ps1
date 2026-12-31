@@ -9,14 +9,16 @@ param(
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
 
-$PastaRepo     = "C:\workstation-windows"
-$StateFile     = Join-Path $PastaRepo "state.xml"
-$TaskName      = "GolfleetWorkstationEtapa2"
-$TempDir       = Join-Path $env:TEMP "workstation-tmp"
-$Erros         = New-Object System.Collections.Generic.List[string]
-$LogIniciado   = $false
-$LogFile       = Join-Path $env:USERPROFILE "workstation.log"
-$HostnameAtual = [System.Net.Dns]::GetHostName()
+$PastaRepo          = "C:\workstation-windows"
+$StateFile          = Join-Path $PastaRepo "state.xml"
+$TaskName           = "GolfleetWorkstationEtapa2"
+$TempDir            = Join-Path $env:TEMP "workstation-tmp"
+$Erros              = New-Object System.Collections.Generic.List[string]
+$LogIniciado        = $false
+$LogFile            = Join-Path $env:USERPROFILE "workstation.log"
+$HostnameAtual      = [System.Net.Dns]::GetHostName()
+$script:TotalEtapas = 11
+$script:EtapaAtual  = 0
 
 function Write-Log {
     param(
@@ -32,16 +34,37 @@ function Write-Log {
 function Invoke-Step {
     param(
         [string]$Nome,
-        [scriptblock]$Acao
+        [scriptblock]$Acao,
+        [switch]$SemProgresso
     )
-    Write-Log "-> $Nome..." Cyan
+    $strTempo = if ($DataInicio) {
+        $dec = (Get-Date) - $DataInicio
+        "{0:00}m {1:00}s" -f [int]$dec.TotalMinutes, $dec.Seconds
+    } else {
+        "00m 00s"
+    }
+
+    if ($SemProgresso) {
+        $prefixo = "[$strTempo]"
+        try { $Host.UI.RawUI.WindowTitle = "Padronizacao Golfleet ($strTempo) | $Nome" } catch {}
+    } else {
+        $script:EtapaAtual++
+        $pct     = [math]::Min(100, [math]::Round(($script:EtapaAtual / $script:TotalEtapas) * 100))
+        $prefixo = "[$strTempo | $pct%]"
+        try { $Host.UI.RawUI.WindowTitle = "Padronizacao Golfleet - $pct% ($strTempo) | $Nome" } catch {}
+    }
+
+    Write-Log "$prefixo -> $Nome..." Cyan
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         & $Acao
-        Write-Log "   [OK] $Nome" Green
+        $sw.Stop()
+        Write-Log "   [OK] $Nome ($([int]$sw.Elapsed.TotalSeconds)s)" Green
     } catch {
+        $sw.Stop()
         $msgErro = "[ERRO] $Nome`: $($_.Exception.Message)"
         $Erros.Add($msgErro)
-        Write-Log "   $msgErro" Red
+        Write-Log "   $msgErro ($([int]$sw.Elapsed.TotalSeconds)s)" Red
     }
 }
 
@@ -188,6 +211,9 @@ if ($Etapa -eq 1) {
         exit 0
     }
 
+    # Reinicia o cronometro a partir da confirmacao para medir a execucao real
+    $DataInicio = Get-Date
+
     # Inicializacao do Log
     if (Test-Path $LogFile) { Remove-Item -Path $LogFile -Force -ErrorAction SilentlyContinue }
     $VersaoSO = (Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue).Caption
@@ -215,7 +241,7 @@ $RepoMsg
         if ($NomePendente -eq $novoNome) {
             Write-Log "   [INFO] Rename para '$novoNome' ja estava pendente. Prosseguindo para o reboot..." DarkGray
         } else {
-            Invoke-Step "Alterar Hostname para '$novoNome'" {
+            Invoke-Step "Alterar Hostname para '$novoNome'" -SemProgresso {
                 Rename-Computer -NewName $novoNome -Force -ErrorAction Stop | Out-Null
             }
         }
@@ -238,7 +264,7 @@ $RepoMsg
         $Estado | Export-Clixml -Path $StateFile -Force
 
         # Registra tarefa agendada usando o SID do usuario (nao quebra apos Rename-Computer)
-        Invoke-Step "Registrar tarefa de retomada automatica ($TaskName)" {
+        Invoke-Step "Registrar tarefa de retomada automatica ($TaskName)" -SemProgresso {
             $UserSid    = ([System.Security.Principal.WindowsIdentity]::GetCurrent()).User.Value
             $ScriptPath = Join-Path $PastaRepo "setup.ps1"
             $Action     = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -Etapa 2"
@@ -257,7 +283,7 @@ $RepoMsg
 
         Write-Log "`nReiniciando em 5 segundos para aplicar o hostname '$novoNome'..." Yellow
         Write-Log "Apos o login no Windows, a Etapa 2 abrira automaticamente." Yellow
-        shutdown.exe /r /t 5 /f /c "Reiniciando para aplicar o novo Hostname e continuar a padronizacao Golfleet"
+        shutdown.exe /r /t 5 /f /c "Reiniciando para aplicar novo hostname e continuar padronizacao Golfleet"
         exit 0
     } else {
         Write-Log "`n[AVISO] O hostname '$novoNome' ja e o nome ativo desta maquina." Yellow
@@ -507,6 +533,8 @@ $WallpaperOk   = if (Test-Path (Join-Path $env:USERPROFILE "Pictures\golfleet_wa
 $DataFim   = Get-Date
 $Diff      = $DataFim - $DataInicio
 $TempoExec = "{0:00}h {1:00}m {2:00}s" -f [int]$Diff.TotalHours, $Diff.Minutes, $Diff.Seconds
+
+try { $Host.UI.RawUI.WindowTitle = "Padronizacao Golfleet - Concluido ($TempoExec)" } catch {}
 
 Write-Log "`n--- RESUMO DE VALIDACAO DA ESTACAO ---" Cyan
 Write-Log "Hostname Ativo:     $HostnameAtual"
