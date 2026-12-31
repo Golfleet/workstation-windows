@@ -283,7 +283,7 @@ $RepoMsg
 
         Write-Log "`nReiniciando em 5 segundos para aplicar o hostname '$novoNome'..." Yellow
         Write-Log "Apos o login no Windows, a Etapa 2 abrira automaticamente." Yellow
-        shutdown.exe /r /t 5 /f /c "Reiniciando para aplicar novo hostname e continuar padronizacao Golfleet"
+        shutdown.exe /r /t 5 /f /c "Reiniciando para aplicar o novo Hostname e continuar a padronizacao Golfleet"
         exit 0
     } else {
         Write-Log "`n[AVISO] O hostname '$novoNome' ja e o nome ativo desta maquina." Yellow
