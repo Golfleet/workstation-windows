@@ -312,8 +312,26 @@ Invoke-Step "Configurar Wallpaper e plano de energia (5 min)" {
     $urlWallpaper     = "https://golfleet.com.br/wallpaper/golfleet1.png"
     $caminhoWallpaper = Join-Path $env:USERPROFILE "Pictures\golfleet_wallpaper.png"
     Invoke-WebRequest -Uri $urlWallpaper -OutFile $caminhoWallpaper -UseBasicParsing -ErrorAction Stop
-    Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name Wallpaper -Value $caminhoWallpaper
-    rundll32.exe user32.dll, UpdatePerUserSystemParameters
+
+    # Define ajuste como Preencher (Fill) sem lado a lado
+    Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name WallpaperStyle -Value 10
+    Set-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name TileWallpaper -Value 0
+
+    if (-not ([System.Management.Automation.PSTypeName]'WallpaperHelper').Type) {
+        Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public class WallpaperHelper {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
+}
+"@
+    }
+
+    # 0x0014 = SPI_SETDESKWALLPAPER | 0x03 = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE
+    $ok = [WallpaperHelper]::SystemParametersInfo(0x0014, 0, $caminhoWallpaper, 0x03)
+    if (-not $ok) {
+        throw "Falha ao aplicar wallpaper via SystemParametersInfo."
+    }
 
     powercfg /change monitor-timeout-ac 5
     powercfg /change monitor-timeout-dc 5
